@@ -3,6 +3,14 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
+async function clearSessionDir(sessionDir) {
+  await fs.mkdir(sessionDir, { recursive: true });
+  const entries = await fs.readdir(sessionDir).catch(() => []);
+  await Promise.all(
+    entries.map((entry) => fs.rm(path.join(sessionDir, entry), { recursive: true, force: true }))
+  );
+}
+
 export function createSession({ makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, Browsers, QRCode, logger, sessionDir }) {
   let socket, pending, retry, generation = 0;
   let status = { status: 'DISCONNECTED', qrCodeDataUrl: null, phoneNumber: null, error: null };
@@ -22,7 +30,7 @@ export function createSession({ makeWASocket, useMultiFileAuthState, fetchLatest
   async function connect(forceReset = false) {
     if (forceReset) {
       await stop();
-      await fs.rm(sessionDir, { recursive: true, force: true });
+      await clearSessionDir(sessionDir);
     }
     if (socket || pending) return pending;
     const current = ++generation;
@@ -79,7 +87,7 @@ export function createSession({ makeWASocket, useMultiFileAuthState, fetchLatest
                 : 'Conexao interrompida. Tentando reconectar.',
             };
             if (isLoggedOut) {
-              await fs.rm(sessionDir, { recursive: true, force: true });
+              await clearSessionDir(sessionDir);
             } else {
               retry = setTimeout(() => connect().catch(() => {}), isRestartRequired ? 1000 : 5000);
             }
@@ -94,7 +102,7 @@ export function createSession({ makeWASocket, useMultiFileAuthState, fetchLatest
   }
   return {
     snapshot, connect,
-    async disconnect() { await stop(true); await fs.rm(sessionDir, { recursive: true, force: true }); },
+    async disconnect() { await stop(true); await clearSessionDir(sessionDir); },
     async send(phone, message) {
       if (status.status !== 'CONNECTED' || !socket) throw new Error('WhatsApp desconectado. Escaneie o QR Code no painel.');
       let number = String(phone).replace(/\D/g, '');

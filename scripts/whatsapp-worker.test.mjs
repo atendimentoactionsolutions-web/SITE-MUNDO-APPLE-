@@ -1,7 +1,7 @@
 ﻿import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createSession } from './whatsapp-worker.mjs';
@@ -56,4 +56,23 @@ test('passes latest WA Web version to makeWASocket when provided', async t => {
   t.after(async () => { await session.disconnect(); await rm(dir, { recursive: true, force: true }); });
   await session.connect();
   assert.deepEqual(receivedOpts?.version, [2, 3000, 1056491763]);
+});
+test('forceReset clears files inside sessionDir without removing the mount directory itself', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'wa-mount-'));
+  await writeFile(path.join(dir, 'creds.json'), '{}');
+  const beforeIno = (await stat(dir)).ino;
+  const session = createSession({
+    sessionDir: dir,
+    useMultiFileAuthState: async () => ({ state: {}, saveCreds() {} }),
+    makeWASocket: () => ({ ev: new EventEmitter(), end() {}, async logout() {} }),
+    DisconnectReason: { loggedOut: 401, restartRequired: 515 },
+    Browsers: { ubuntu: () => ['Ubuntu', 'Chrome', '22.04'] },
+    QRCode: { toDataURL: async text => 'data:image/png;base64,' + text },
+    logger: {},
+  });
+  t.after(async () => { await session.disconnect(); await rm(dir, { recursive: true, force: true }); });
+  await session.connect(true);
+  const afterStat = await stat(dir);
+  assert.equal(afterStat.ino, beforeIno);
+  assert.deepEqual(await readdir(dir), []);
 });
