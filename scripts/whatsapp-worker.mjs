@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
-export function createSession({ makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, QRCode, logger, sessionDir }) {
+export function createSession({ makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, Browsers, QRCode, logger, sessionDir }) {
   let socket, pending, retry, generation = 0;
   let status = { status: 'DISCONNECTED', qrCodeDataUrl: null, phoneNumber: null, error: null };
   const snapshot = () => ({ ...status });
@@ -30,8 +30,24 @@ export function createSession({ makeWASocket, useMultiFileAuthState, DisconnectR
     pending = (async () => {
       await fs.mkdir(sessionDir, { recursive: true });
       const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
+      let version;
+      if (typeof fetchLatestBaileysVersion === 'function') {
+        try {
+          const latest = await fetchLatestBaileysVersion();
+          if (Array.isArray(latest?.version)) version = latest.version;
+        } catch (err) {
+          console.warn('[WA] Nao foi possivel consultar a versao mais recente do WhatsApp Web:', err?.message || err);
+        }
+      }
       if (current !== generation) return;
-      const sock = makeWASocket({ auth: state, logger, browser: Browsers.ubuntu('Chrome'), syncFullHistory: false, connectTimeoutMs: 20000 });
+      const sock = makeWASocket({
+        auth: state,
+        ...(version ? { version } : {}),
+        logger,
+        browser: Browsers.ubuntu('Chrome'),
+        syncFullHistory: false,
+        connectTimeoutMs: 20000,
+      });
       socket = sock;
       sock.ev.on('creds.update', saveCreds);
       sock.ev.on('connection.update', async ({ qr, connection, lastDisconnect }) => {
@@ -49,9 +65,24 @@ export function createSession({ makeWASocket, useMultiFileAuthState, DisconnectR
             pending = null;
             generation++;
             const code = lastDisconnect?.error?.output?.statusCode;
-            status = { status: 'DISCONNECTED', qrCodeDataUrl: null, phoneNumber: null, error: code === DisconnectReason.loggedOut ? 'Sessao encerrada. Conecte novamente.' : 'Conexao interrompida. Tentando reconectar.' };
-            if (code === DisconnectReason.loggedOut) await fs.rm(sessionDir, { recursive: true, force: true });
-            else retry = setTimeout(() => connect().catch(() => {}), 5000);
+            const isLoggedOut = code === DisconnectReason.loggedOut || code === 401;
+            const isRestartRequired = code === DisconnectReason.restartRequired || code === 515;
+            console.warn('[WA] Conexao encerrada:', { code, message: lastDisconnect?.error?.message });
+            status = {
+              status: 'DISCONNECTED',
+              qrCodeDataUrl: null,
+              phoneNumber: null,
+              error: isLoggedOut
+                ? 'Sessao encerrada. Clique em Conectar WhatsApp para gerar um novo QR Code.'
+                : isRestartRequired
+                ? 'Finalizando pareamento... reconectando.'
+                : 'Conexao interrompida. Tentando reconectar.',
+            };
+            if (isLoggedOut) {
+              await fs.rm(sessionDir, { recursive: true, force: true });
+            } else {
+              retry = setTimeout(() => connect().catch(() => {}), isRestartRequired ? 1000 : 5000);
+            }
           }
         } catch (err) { status.error = err.message; }
       });
@@ -84,10 +115,10 @@ export function createSession({ makeWASocket, useMultiFileAuthState, DisconnectR
 }
 
 async function main() {
-  const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers } = await import('@whiskeysockets/baileys');
+  const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, Browsers } = await import('@whiskeysockets/baileys');
   const { default: QRCode } = await import('qrcode');
   const { default: pino } = await import('pino');
-  const session = createSession({ makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers, QRCode, logger: pino({ level: 'warn' }), sessionDir: process.env.WA_SESSION_DIR || path.resolve('.whatsapp-session') });
+  const session = createSession({ makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, Browsers, QRCode, logger: pino({ level: 'warn' }), sessionDir: process.env.WA_SESSION_DIR || path.resolve('.whatsapp-session') });
   const secret = process.env.WA_API_SECRET || 'mundoapple2024';
   http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');

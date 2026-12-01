@@ -37,3 +37,23 @@ test('initialization errors are visible and disconnected sends fail', async t =>
   assert.equal(session.snapshot().error, 'auth failed');
   await assert.rejects(session.send('551100000000', 'test'), /desconectado/);
 });
+test('passes latest WA Web version to makeWASocket when provided', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'wa-ver-'));
+  let receivedOpts = null;
+  const session = createSession({
+    sessionDir: dir,
+    useMultiFileAuthState: async () => ({ state: {}, saveCreds() {} }),
+    fetchLatestBaileysVersion: async () => ({ version: [2, 3000, 1056491763], isLatest: true }),
+    makeWASocket: opts => {
+      receivedOpts = opts;
+      return { ev: new EventEmitter(), end() {}, async logout() {} };
+    },
+    DisconnectReason: { loggedOut: 401, restartRequired: 515 },
+    Browsers: { ubuntu: () => ['Ubuntu', 'Chrome', '22.04'] },
+    QRCode: { toDataURL: async text => 'data:image/png;base64,' + text },
+    logger: {},
+  });
+  t.after(async () => { await session.disconnect(); await rm(dir, { recursive: true, force: true }); });
+  await session.connect();
+  assert.deepEqual(receivedOpts?.version, [2, 3000, 1056491763]);
+});
