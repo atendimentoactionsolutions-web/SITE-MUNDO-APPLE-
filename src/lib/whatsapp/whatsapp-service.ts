@@ -3,6 +3,8 @@ export interface WhatsAppStatus {
   qrCodeDataUrl: string | null;
   phoneNumber: string | null;
   error?: string | null;
+  queuedCount?: number;
+  connectedSince?: string | null;
 }
 
 async function requestWorker(endpoint: string, body?: object): Promise<WhatsAppStatus> {
@@ -16,7 +18,14 @@ async function requestWorker(endpoint: string, body?: object): Promise<WhatsAppS
   });
   const data = await response.json();
   if (!response.ok || data.success === false) throw new Error(data.error || "Servico WhatsApp indisponivel.");
-  return { status: data.status, qrCodeDataUrl: data.qrCodeDataUrl || null, phoneNumber: data.phoneNumber || data.user || null, error: data.error || null };
+  return {
+    status: data.status,
+    qrCodeDataUrl: data.qrCodeDataUrl || null,
+    phoneNumber: data.phoneNumber || data.user || null,
+    error: data.error || null,
+    queuedCount: typeof data.queuedCount === "number" ? data.queuedCount : 0,
+    connectedSince: data.connectedSince || null,
+  };
 }
 
 export async function getWhatsAppStatus(): Promise<WhatsAppStatus> {
@@ -29,7 +38,11 @@ export async function disconnectWhatsApp(): Promise<WhatsAppStatus> {
   return requestWorker("/disconnect", {});
 }
 
-export async function sendWhatsAppMessage(rawPhone: string, text: string): Promise<{ success: boolean; error?: string }> {
+export async function sendWhatsAppMessage(
+  rawPhone: string,
+  text: string,
+  options: { queue?: boolean } = { queue: true }
+): Promise<{ success: boolean; queued?: boolean; queuedCount?: number; error?: string }> {
   try {
     let clean = rawPhone.replace(/\D/g, "");
     if (!clean) {
@@ -43,13 +56,13 @@ export async function sendWhatsAppMessage(rawPhone: string, text: string): Promi
     // 1. Tentar Servidor WhatsApp Local da VPS ou Render via Baileys
     const waServerUrl = process.env.WA_SERVER_URL || "http://127.0.0.1:3001";
     const waApiSecret = process.env.WA_API_SECRET || "mundoapple2024";
+    const shouldQueue = options.queue !== false;
 
     console.log(`[WHATSAPP] Tentando envio para ${clean} via ${waServerUrl}...`);
 
-
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
+      const timeoutId = setTimeout(() => controller.abort(), 10000);
 
       const res = await fetch(`${waServerUrl}/send`, {
         method: "POST",
@@ -57,19 +70,23 @@ export async function sendWhatsAppMessage(rawPhone: string, text: string): Promi
           "Content-Type": "application/json",
           "x-api-key": waApiSecret,
         },
-        body: JSON.stringify({ phone: clean, message: text }),
+        body: JSON.stringify({ phone: clean, message: text, queue: shouldQueue }),
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
 
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        console.log(`[WHATSAPP] ✅ Mensagem entregue com sucesso via Render para ${clean}`);
+        if (data.queued) {
+          console.log(`[WHATSAPP] ⏳ Mensagem enfileirada para envio automático assim que reconectar (${clean})`);
+          return { success: true, queued: true, queuedCount: data.queuedCount };
+        }
+        console.log(`[WHATSAPP] ✅ Mensagem entregue com sucesso para ${clean}`);
         return { success: true };
       }
-      console.warn(`[WHATSAPP] Render retornou erro ou não confirmou. Tentando Z-API...`, data);
+      console.warn(`[WHATSAPP] Worker retornou erro ou não confirmou. Tentando Z-API...`, data);
     } catch (renderErr) {
-      console.warn(`[WHATSAPP] Timeout ou indisponibilidade no Render. Tentando Z-API...`, renderErr);
+      console.warn(`[WHATSAPP] Timeout ou indisponibilidade no worker. Tentando Z-API...`, renderErr);
     }
 
     // 2. Fallback: Z-API Cloud WhatsApp

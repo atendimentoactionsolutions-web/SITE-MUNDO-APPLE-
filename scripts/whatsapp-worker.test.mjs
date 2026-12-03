@@ -76,3 +76,42 @@ test('forceReset clears files inside sessionDir without removing the mount direc
   assert.equal(afterStat.ino, beforeIno);
   assert.deepEqual(await readdir(dir), []);
 });
+test('queued messages persist across forceReset and flush automatically on open', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'wa-queue-'));
+  const sent = [];
+  const sockets = [];
+  const session = createSession({
+    sessionDir: dir,
+    watchdogIntervalMs: 0,
+    useMultiFileAuthState: async () => ({ state: {}, saveCreds() {} }),
+    makeWASocket: () => {
+      const sock = {
+        ev: new EventEmitter(),
+        end() {},
+        async logout() {},
+        user: { id: '5511961053353:1@s.whatsapp.net' },
+        async onWhatsApp(n) { return [{ exists: true, jid: `${n}@s.whatsapp.net` }]; },
+        async sendMessage(jid, payload) { sent.push({ jid, text: payload.text }); },
+      };
+      sockets.push(sock);
+      return sock;
+    },
+    DisconnectReason: { loggedOut: 401, restartRequired: 515 },
+    Browsers: { ubuntu: () => ['Ubuntu', 'Chrome', '22.04'] },
+    QRCode: { toDataURL: async text => 'data:image/png;base64,' + text },
+    logger: {},
+  });
+  t.after(async () => { await session.disconnect(); await rm(dir, { recursive: true, force: true }); });
+  const queued = await session.send('11999998888', 'Ola cotacao', { queue: true });
+  assert.equal(queued.success, true);
+  assert.equal(queued.queued, true);
+  assert.equal(session.snapshot().queuedCount, 1);
+  await session.connect(true);
+  assert.equal(session.snapshot().queuedCount, 1);
+  sockets[0].ev.emit('connection.update', { connection: 'open' });
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].jid, '5511999998888@s.whatsapp.net');
+  assert.equal(sent[0].text, 'Ola cotacao');
+  assert.equal(session.snapshot().queuedCount, 0);
+});

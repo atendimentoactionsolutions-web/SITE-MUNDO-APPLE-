@@ -22,6 +22,7 @@ export default function WhatsAppAdminPage() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [queuedCount, setQueuedCount] = useState<number>(0);
 
   // Test send state
   const [testPhone, setTestPhone] = useState("");
@@ -38,6 +39,7 @@ export default function WhatsAppAdminPage() {
         setQrCodeDataUrl(data.qrCodeDataUrl);
         setPhoneNumber(data.phoneNumber);
         setConnectionError(data.error || null);
+        setQueuedCount(typeof data.queuedCount === "number" ? data.queuedCount : 0);
       } else {
         setConnectionError(data.error || "Nao foi possivel conectar ao servico WhatsApp.");
       }
@@ -72,6 +74,7 @@ export default function WhatsAppAdminPage() {
         setQrCodeDataUrl(data.qrCodeDataUrl);
         setPhoneNumber(data.phoneNumber);
         setConnectionError(data.error || null);
+        setQueuedCount(typeof data.queuedCount === "number" ? data.queuedCount : 0);
       } else {
         setStatus("DISCONNECTED");
         setConnectionError(data.error || "Nao foi possivel gerar o QR Code.");
@@ -158,6 +161,12 @@ export default function WhatsAppAdminPage() {
 
         {connectionError && (
           <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{connectionError}</p>
+        )}
+
+        {queuedCount > 0 && (
+          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <strong>{queuedCount} {queuedCount === 1 ? "mensagem de cotação aguardando na fila" : "mensagens de cotação aguardando na fila"}:</strong> assim que o WhatsApp estiver conectado, todas serão disparadas automaticamente.
+          </div>
         )}
 
         {/* Status Card */}

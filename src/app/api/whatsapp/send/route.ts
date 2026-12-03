@@ -12,7 +12,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: "Telefone e texto são obrigatórios." }, { status: 400 });
     }
 
-    const res = await sendWhatsAppMessage(phone, text);
+    const res = await sendWhatsAppMessage(phone, text, { queue: false });
     if (!res.success) {
       return NextResponse.json({ success: false, error: res.error }, { status: 400 });
     }

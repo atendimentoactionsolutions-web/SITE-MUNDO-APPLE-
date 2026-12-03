@@ -3,38 +3,207 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
+const OUTBOX_FILENAME = 'pending-outbox.json';
+const MAX_QUEUE_AGE_MS = 24 * 60 * 60 * 1000;
+const MAX_QUEUE_ATTEMPTS = 5;
+
 async function clearSessionDir(sessionDir) {
   await fs.mkdir(sessionDir, { recursive: true });
   const entries = await fs.readdir(sessionDir).catch(() => []);
   await Promise.all(
-    entries.map((entry) => fs.rm(path.join(sessionDir, entry), { recursive: true, force: true }))
+    entries
+      .filter((entry) => entry !== OUTBOX_FILENAME)
+      .map((entry) => fs.rm(path.join(sessionDir, entry), { recursive: true, force: true }))
   );
 }
 
-export function createSession({ makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, Browsers, QRCode, logger, sessionDir }) {
-  let socket, pending, retry, generation = 0;
-  let status = { status: 'DISCONNECTED', qrCodeDataUrl: null, phoneNumber: null, error: null };
+async function hasStoredCredentials(sessionDir) {
+  try {
+    await fs.access(path.join(sessionDir, 'creds.json'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function createSession({
+  makeWASocket,
+  useMultiFileAuthState,
+  fetchLatestBaileysVersion,
+  DisconnectReason,
+  Browsers,
+  QRCode,
+  logger,
+  sessionDir,
+  watchdogIntervalMs = 30000,
+}) {
+  let socket, pending, retry, watchdog, generation = 0;
+  let consecutiveFailures = 0;
+  let flushingOutbox = false;
+  let status = {
+    status: 'DISCONNECTED',
+    qrCodeDataUrl: null,
+    phoneNumber: null,
+    error: null,
+    queuedCount: 0,
+    connectedSince: null,
+  };
+
+  const outboxPath = path.join(sessionDir, OUTBOX_FILENAME);
+
+  async function readOutbox() {
+    try {
+      const raw = await fs.readFile(outboxPath, 'utf-8');
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function writeOutbox(items) {
+    await fs.mkdir(sessionDir, { recursive: true });
+    await fs.writeFile(outboxPath, JSON.stringify(items, null, 2), 'utf-8');
+    status.queuedCount = items.length;
+  }
+
+  async function enqueueMessage(phone, message) {
+    const items = await readOutbox();
+    const now = Date.now();
+    const fresh = items.filter((item) => now - (item.createdAt || 0) < MAX_QUEUE_AGE_MS);
+    fresh.push({
+      id: `msg-${now}-${Math.random().toString(36).slice(2, 8)}`,
+      phone: String(phone),
+      message: String(message),
+      createdAt: now,
+      attempts: 0,
+    });
+    await writeOutbox(fresh);
+    return fresh.length;
+  }
+
+  function scheduleReconnect(delayMs) {
+    clearTimeout(retry);
+    retry = setTimeout(() => {
+      retry = null;
+      connect().catch(() => {});
+    }, delayMs);
+    if (typeof retry.unref === 'function') retry.unref();
+  }
+
+  function getBackoffMs() {
+    const steps = [2000, 5000, 10000, 20000, 30000];
+    const idx = Math.min(consecutiveFailures, steps.length - 1);
+    return steps[idx];
+  }
+
   const snapshot = () => ({ ...status });
+
+  async function sendNow(phone, message) {
+    if (status.status !== 'CONNECTED' || !socket) {
+      throw new Error('WhatsApp desconectado. Escaneie o QR Code no painel.');
+    }
+    let number = String(phone).replace(/\D/g, '');
+    if (!number) throw new Error('Telefone invalido.');
+    if (number.length === 10 || number.length === 11) number = '55' + number;
+    let jid = number + '@s.whatsapp.net';
+    const numbers = [number];
+    if (number.startsWith('55') && number.length === 13) numbers.push(number.slice(0, 4) + number.slice(5));
+    else if (number.startsWith('55') && number.length === 12) numbers.push(number.slice(0, 4) + '9' + number.slice(4));
+    for (const candidate of numbers) {
+      try {
+        const found = await socket.onWhatsApp(candidate);
+        if (found?.[0]?.exists) {
+          jid = found[0].jid;
+          break;
+        }
+      } catch {}
+    }
+    await socket.sendMessage(jid, { text: message });
+    return { success: true };
+  }
+
+  async function flushOutbox() {
+    if (flushingOutbox || status.status !== 'CONNECTED' || !socket) return;
+    flushingOutbox = true;
+    try {
+      const items = await readOutbox();
+      if (items.length === 0) {
+        status.queuedCount = 0;
+        return;
+      }
+      const now = Date.now();
+      const remaining = [];
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (now - (item.createdAt || 0) >= MAX_QUEUE_AGE_MS) continue;
+        if (status.status !== 'CONNECTED' || !socket) {
+          remaining.push(...items.slice(i));
+          break;
+        }
+        try {
+          await sendNow(item.phone, item.message);
+          console.log(`[WA] Mensagem da fila entregue com sucesso para ${item.phone}`);
+          if (i < items.length - 1) {
+            await new Promise((r) => setTimeout(r, 1200));
+          }
+        } catch (err) {
+          const attempts = (item.attempts || 0) + 1;
+          console.warn(`[WA] Falha ao reenviar mensagem da fila (${attempts}/${MAX_QUEUE_ATTEMPTS}) para ${item.phone}:`, err?.message || err);
+          if (attempts < MAX_QUEUE_ATTEMPTS) {
+            remaining.push({ ...item, attempts });
+          }
+        }
+      }
+      await writeOutbox(remaining);
+    } finally {
+      flushingOutbox = false;
+    }
+  }
+
   async function stop(logout = false) {
     generation++;
     clearTimeout(retry);
+    retry = null;
     const old = socket;
     socket = null;
     pending = null;
-    status = { status: 'DISCONNECTED', qrCodeDataUrl: null, phoneNumber: null, error: null };
+    const currentQueueCount = status.queuedCount;
+    status = {
+      status: 'DISCONNECTED',
+      qrCodeDataUrl: null,
+      phoneNumber: null,
+      error: null,
+      queuedCount: currentQueueCount,
+      connectedSince: null,
+    };
     if (old) {
-      if (logout) { try { await old.logout(); } catch {} }
+      if (logout) {
+        try {
+          await old.logout();
+        } catch {}
+      }
       old.end(undefined);
     }
   }
+
   async function connect(forceReset = false) {
     if (forceReset) {
+      consecutiveFailures = 0;
       await stop();
       await clearSessionDir(sessionDir);
     }
     if (socket || pending) return pending;
     const current = ++generation;
-    status = { status: 'CONNECTING', qrCodeDataUrl: null, phoneNumber: null, error: null };
+    const currentQueue = (await readOutbox()).length;
+    status = {
+      status: 'CONNECTING',
+      qrCodeDataUrl: null,
+      phoneNumber: null,
+      error: null,
+      queuedCount: currentQueue,
+      connectedSince: null,
+    };
     pending = (async () => {
       await fs.mkdir(sessionDir, { recursive: true });
       const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
@@ -54,7 +223,12 @@ export function createSession({ makeWASocket, useMultiFileAuthState, fetchLatest
         logger,
         browser: Browsers.ubuntu('Chrome'),
         syncFullHistory: false,
-        connectTimeoutMs: 20000,
+        shouldSyncHistoryMessage: () => false,
+        markOnlineOnConnect: false,
+        keepAliveIntervalMs: 25000,
+        defaultQueryTimeoutMs: 60000,
+        retryRequestDelayMs: 2000,
+        connectTimeoutMs: 25000,
       });
       socket = sock;
       sock.ev.on('creds.update', saveCreds);
@@ -64,74 +238,173 @@ export function createSession({ makeWASocket, useMultiFileAuthState, fetchLatest
           if (qr) {
             const image = await QRCode.toDataURL(qr, { width: 340, margin: 2 });
             if (current !== generation) return;
-            status = { status: 'SCAN_QR', qrCodeDataUrl: image, phoneNumber: null, error: null };
+            consecutiveFailures = 0;
+            status = {
+              status: 'SCAN_QR',
+              qrCodeDataUrl: image,
+              phoneNumber: null,
+              error: null,
+              queuedCount: status.queuedCount,
+              connectedSince: null,
+            };
           }
           if (connection === 'open') {
-            status = { status: 'CONNECTED', qrCodeDataUrl: null, phoneNumber: (sock.user?.id || '').split(':')[0].split('@')[0], error: null };
+            consecutiveFailures = 0;
+            status = {
+              status: 'CONNECTED',
+              qrCodeDataUrl: null,
+              phoneNumber: (sock.user?.id || '').split(':')[0].split('@')[0],
+              error: null,
+              queuedCount: status.queuedCount,
+              connectedSince: new Date().toISOString(),
+            };
+            console.log(`[WA] Conectado com sucesso (${status.phoneNumber || 'loja'})`);
+            flushOutbox().catch((err) => console.warn('[WA] Erro ao processar fila pendente:', err?.message || err));
           } else if (connection === 'close') {
             socket = null;
             pending = null;
             generation++;
             const code = lastDisconnect?.error?.output?.statusCode;
+            const errMsg = lastDisconnect?.error?.message || '';
             const isLoggedOut = code === DisconnectReason.loggedOut || code === 401;
             const isRestartRequired = code === DisconnectReason.restartRequired || code === 515;
-            console.warn('[WA] Conexao encerrada:', { code, message: lastDisconnect?.error?.message });
+            const isQrExpired = code === 408 && errMsg.includes('QR refs attempts ended');
+            if (!isQrExpired) {
+              console.warn('[WA] Conexao encerrada:', { code, message: errMsg });
+            }
             status = {
               status: 'DISCONNECTED',
               qrCodeDataUrl: null,
               phoneNumber: null,
               error: isLoggedOut
-                ? 'Sessao encerrada. Clique em Conectar WhatsApp para gerar um novo QR Code.'
+                ? 'Sessao encerrada pelo celular. Escaneie o novo QR Code para reconectar.'
                 : isRestartRequired
                 ? 'Finalizando pareamento... reconectando.'
-                : 'Conexao interrompida. Tentando reconectar.',
+                : isQrExpired
+                ? 'Atualizando QR Code...'
+                : 'Conexao oscilou. Reconectando automaticamente...',
+              queuedCount: status.queuedCount,
+              connectedSince: null,
             };
             if (isLoggedOut) {
+              consecutiveFailures = 0;
               await clearSessionDir(sessionDir);
+              scheduleReconnect(2000);
+            } else if (isRestartRequired) {
+              consecutiveFailures = 0;
+              scheduleReconnect(1000);
+            } else if (isQrExpired) {
+              consecutiveFailures = 0;
+              scheduleReconnect(4000);
             } else {
-              retry = setTimeout(() => connect().catch(() => {}), isRestartRequired ? 1000 : 5000);
+              consecutiveFailures++;
+              scheduleReconnect(getBackoffMs());
             }
           }
-        } catch (err) { status.error = err.message; }
+        } catch (err) {
+          status.error = err.message;
+        }
       });
-    })().catch(err => {
-      if (current === generation) { socket = null; pending = null; status = { status: 'DISCONNECTED', qrCodeDataUrl: null, phoneNumber: null, error: err.message }; }
+    })().catch((err) => {
+      if (current === generation) {
+        socket = null;
+        pending = null;
+        consecutiveFailures++;
+        status = {
+          status: 'DISCONNECTED',
+          qrCodeDataUrl: null,
+          phoneNumber: null,
+          error: err.message,
+          queuedCount: status.queuedCount,
+          connectedSince: null,
+        };
+        scheduleReconnect(getBackoffMs());
+      }
       throw err;
     });
     return pending;
   }
+
+  // Self-healing watchdog: if creds exist or session dropped without active timer, reconnect automatically
+  if (watchdogIntervalMs > 0) {
+    watchdog = setInterval(async () => {
+      try {
+        if (status.status === 'CONNECTED' && socket) {
+          if (status.queuedCount > 0) await flushOutbox();
+          return;
+        }
+        if (!socket && !pending && !retry) {
+          const hasCreds = await hasStoredCredentials(sessionDir);
+          if (hasCreds || status.status === 'DISCONNECTED') {
+            console.log('[WA Watchdog] Reconectando sessao automaticamente...');
+            connect().catch(() => {});
+          }
+        }
+      } catch {}
+    }, watchdogIntervalMs);
+    if (typeof watchdog.unref === 'function') watchdog.unref();
+  }
+
   return {
-    snapshot, connect,
-    async disconnect() { await stop(true); await clearSessionDir(sessionDir); },
-    async send(phone, message) {
-      if (status.status !== 'CONNECTED' || !socket) throw new Error('WhatsApp desconectado. Escaneie o QR Code no painel.');
-      let number = String(phone).replace(/\D/g, '');
-      if (!number) throw new Error('Telefone invalido.');
-      if (number.length === 10 || number.length === 11) number = '55' + number;
-      let jid = number + '@s.whatsapp.net';
-      const numbers = [number];
-      if (number.startsWith('55') && number.length === 13) numbers.push(number.slice(0, 4) + number.slice(5));
-      else if (number.startsWith('55') && number.length === 12) numbers.push(number.slice(0, 4) + '9' + number.slice(4));
-      for (const candidate of numbers) {
-        const found = await socket.onWhatsApp(candidate);
-        if (found?.[0]?.exists) { jid = found[0].jid; break; }
+    snapshot,
+    connect,
+    flushOutbox,
+    async disconnect() {
+      clearInterval(watchdog);
+      watchdog = null;
+      await stop(true);
+      await clearSessionDir(sessionDir);
+    },
+    async send(phone, message, options = {}) {
+      const queueIfDisconnected = Boolean(options?.queue);
+      if (status.status !== 'CONNECTED' || !socket) {
+        if (queueIfDisconnected) {
+          const queuedCount = await enqueueMessage(phone, message);
+          console.log(`[WA] WhatsApp temporariamente indisponivel. Mensagem para ${phone} salva na fila (${queuedCount} pendente(s)).`);
+          return { success: true, queued: true, queuedCount };
+        }
+        throw new Error('WhatsApp desconectado. Escaneie o QR Code no painel.');
       }
-      await socket.sendMessage(jid, { text: message });
-      return { success: true };
+      try {
+        return await sendNow(phone, message);
+      } catch (err) {
+        if (queueIfDisconnected) {
+          const queuedCount = await enqueueMessage(phone, message);
+          console.warn(`[WA] Erro transitorio ao enviar para ${phone}; salva na fila (${queuedCount}):`, err?.message || err);
+          return { success: true, queued: true, queuedCount };
+        }
+        throw err;
+      }
     },
   };
 }
 
 async function main() {
+  process.on('unhandledRejection', (reason) => {
+    console.error('[WA] Unhandled rejection (processo mantido ativo):', reason);
+  });
+  process.on('uncaughtException', (err) => {
+    console.error('[WA] Uncaught exception (processo mantido ativo):', err);
+  });
+
   const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, Browsers } = await import('@whiskeysockets/baileys');
   const { default: QRCode } = await import('qrcode');
   const { default: pino } = await import('pino');
-  const session = createSession({ makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, Browsers, QRCode, logger: pino({ level: 'warn' }), sessionDir: process.env.WA_SESSION_DIR || path.resolve('.whatsapp-session') });
+  const session = createSession({
+    makeWASocket,
+    useMultiFileAuthState,
+    fetchLatestBaileysVersion,
+    DisconnectReason,
+    Browsers,
+    QRCode,
+    logger: pino({ level: 'warn' }),
+    sessionDir: process.env.WA_SESSION_DIR || path.resolve('.whatsapp-session'),
+  });
   const secret = process.env.WA_API_SECRET || 'mundoapple2024';
   http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     const respond = (code, body) => { res.statusCode = code; res.end(JSON.stringify(body)); };
-    if (req.url === '/health') return respond(200, { success: true });
+    if (req.url === '/health') return respond(200, { success: true, status: session.snapshot().status });
     if (req.headers['x-api-key'] !== secret) return respond(401, { success: false, error: 'Unauthorized' });
     try {
       if (req.method === 'GET' && req.url === '/status') return respond(200, { success: true, ...session.snapshot() });
@@ -148,7 +421,7 @@ async function main() {
       }
       if (req.method === 'POST' && req.url === '/send') {
         if (!body.phone || !body.message) return respond(400, { success: false, error: 'Telefone e mensagem obrigatorios.' });
-        return respond(200, await session.send(body.phone, body.message));
+        return respond(200, await session.send(body.phone, body.message, { queue: Boolean(body.queue) }));
       }
       respond(404, { success: false, error: 'Not found' });
     } catch (err) { respond(503, { success: false, error: err.message }); }
