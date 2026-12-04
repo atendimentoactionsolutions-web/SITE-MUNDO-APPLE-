@@ -115,3 +115,40 @@ test('queued messages persist across forceReset and flush automatically on open'
   assert.equal(sent[0].text, 'Ola cotacao');
   assert.equal(session.snapshot().queuedCount, 0);
 });
+test('sent messages are kept so Baileys can resend them on decryption retry (no "Aguardando mensagem")', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'wa-retry-'));
+  let opts = null;
+  const sockets = [];
+  const session = createSession({
+    sessionDir: dir,
+    watchdogIntervalMs: 0,
+    useMultiFileAuthState: async () => ({ state: { creds: {}, keys: {} }, saveCreds() {} }),
+    makeCacheableSignalKeyStore: keys => ({ cached: true, keys }),
+    makeWASocket: o => {
+      opts = o;
+      const sock = {
+        ev: new EventEmitter(), end() {}, async logout() {},
+        user: { id: '5511961053353:1@s.whatsapp.net' },
+        async onWhatsApp(n) { return [{ exists: true, jid: `${n}@s.whatsapp.net` }]; },
+        async sendMessage(jid, payload) { return { key: { id: 'MSG1', remoteJid: jid, fromMe: true }, message: { conversation: payload.text } }; },
+      };
+      sockets.push(sock);
+      return sock;
+    },
+    DisconnectReason: { loggedOut: 401, restartRequired: 515 },
+    Browsers: { ubuntu: () => ['Ubuntu', 'Chrome', '22.04'] },
+    QRCode: { toDataURL: async text => 'data:image/png;base64,' + text },
+    logger: {},
+  });
+  t.after(async () => { await session.disconnect(); await rm(dir, { recursive: true, force: true }); });
+  await session.connect();
+  assert.equal(opts.auth.keys.cached, true);
+  assert.equal(typeof opts.getMessage, 'function');
+  assert.ok(opts.msgRetryCounterCache);
+  assert.equal(opts.shouldIgnoreJid('status@broadcast'), true);
+  assert.equal(opts.shouldIgnoreJid('5511999998888@s.whatsapp.net'), false);
+  sockets[0].ev.emit('connection.update', { connection: 'open' });
+  await session.send('11999998888', 'Sua cotacao');
+  assert.deepEqual(await opts.getMessage({ id: 'MSG1' }), { conversation: 'Sua cotacao' });
+  assert.equal(await opts.getMessage({ id: 'UNKNOWN' }), undefined);
+});

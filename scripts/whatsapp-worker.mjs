@@ -6,6 +6,27 @@ import { pathToFileURL } from 'node:url';
 const OUTBOX_FILENAME = 'pending-outbox.json';
 const MAX_QUEUE_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_QUEUE_ATTEMPTS = 5;
+// Store of recently sent messages. Baileys needs it (getMessage) to re-encrypt and resend
+// a message when the recipient's phone could not decrypt it. Without it the recipient is
+// stuck forever on "Aguardando mensagem" / "Waiting for this message".
+const SENT_STORE_FILENAME = 'sent-messages.json';
+const MAX_SENT_STORE = 2000;
+const MAX_SENT_STORE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function createRetryCounterCache() {
+  const map = new Map();
+  return {
+    get: (key) => map.get(key),
+    set: (key, value) => { map.set(key, value); if (map.size > 5000) map.delete(map.keys().next().value); },
+    del: (key) => { map.delete(key); },
+    flushAll: () => { map.clear(); },
+  };
+}
+
+export function shouldIgnoreJid(jid) {
+  const value = String(jid || '');
+  return value === 'status@broadcast' || value.endsWith('@broadcast') || value.endsWith('@newsletter');
+}
 
 async function clearSessionDir(sessionDir) {
   await fs.mkdir(sessionDir, { recursive: true });
@@ -30,6 +51,7 @@ export function createSession({
   makeWASocket,
   useMultiFileAuthState,
   fetchLatestBaileysVersion,
+  makeCacheableSignalKeyStore,
   DisconnectReason,
   Browsers,
   QRCode,
@@ -50,6 +72,58 @@ export function createSession({
   };
 
   const outboxPath = path.join(sessionDir, OUTBOX_FILENAME);
+  const sentStorePath = path.join(sessionDir, SENT_STORE_FILENAME);
+  const msgRetryCounterCache = createRetryCounterCache();
+  let sentStore = null;
+  let sentStoreSaveTimer = null;
+
+  async function loadSentStore() {
+    if (sentStore) return sentStore;
+    sentStore = new Map();
+    try {
+      const parsed = JSON.parse(await fs.readFile(sentStorePath, 'utf-8'));
+      const now = Date.now();
+      for (const item of Array.isArray(parsed) ? parsed : []) {
+        if (item?.id && item.message && now - (item.ts || 0) < MAX_SENT_STORE_AGE_MS) sentStore.set(item.id, item);
+      }
+    } catch {}
+    return sentStore;
+  }
+
+  function scheduleSentStoreSave() {
+    if (sentStoreSaveTimer) return;
+    sentStoreSaveTimer = setTimeout(async () => {
+      sentStoreSaveTimer = null;
+      try {
+        await fs.mkdir(sessionDir, { recursive: true });
+        await fs.writeFile(sentStorePath, JSON.stringify([...(sentStore || new Map()).values()]), 'utf-8');
+      } catch (err) {
+        console.warn('[WA] Nao foi possivel salvar o historico de mensagens enviadas:', err?.message || err);
+      }
+    }, 1000);
+    if (typeof sentStoreSaveTimer.unref === 'function') sentStoreSaveTimer.unref();
+  }
+
+  async function rememberSentMessage(sent) {
+    const id = sent?.key?.id;
+    if (!id || !sent.message) return;
+    const store = await loadSentStore();
+    store.set(id, { id, remoteJid: sent.key.remoteJid, message: sent.message, ts: Date.now() });
+    while (store.size > MAX_SENT_STORE) store.delete(store.keys().next().value);
+    scheduleSentStoreSave();
+  }
+
+  async function getStoredMessage(key) {
+    if (!key?.id) return undefined;
+    const store = await loadSentStore();
+    const item = store.get(key.id);
+    if (!item) {
+      console.warn(`[WA] Destinatario pediu reenvio da mensagem ${key.id}, mas ela nao esta no historico local.`);
+      return undefined;
+    }
+    console.log(`[WA] Reenviando mensagem ${key.id} a pedido do destinatario (retry de criptografia).`);
+    return item.message;
+  }
 
   async function readOutbox() {
     try {
@@ -119,7 +193,8 @@ export function createSession({
         }
       } catch {}
     }
-    await socket.sendMessage(jid, { text: message });
+    const sent = await socket.sendMessage(jid, { text: message });
+    await rememberSentMessage(sent).catch(() => {});
     return { success: true };
   }
 
@@ -169,6 +244,8 @@ export function createSession({
     socket = null;
     pending = null;
     const currentQueueCount = status.queuedCount;
+    sentStore = null;
+    msgRetryCounterCache.flushAll();
     status = {
       status: 'DISCONNECTED',
       qrCodeDataUrl: null,
@@ -217,14 +294,19 @@ export function createSession({
         }
       }
       if (current !== generation) return;
+      const auth = typeof makeCacheableSignalKeyStore === 'function' && state?.keys
+        ? { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) }
+        : state;
       const sock = makeWASocket({
-        auth: state,
+        auth,
         ...(version ? { version } : {}),
         logger,
         browser: Browsers.ubuntu('Chrome'),
         syncFullHistory: false,
-        shouldSyncHistoryMessage: () => false,
         markOnlineOnConnect: false,
+        msgRetryCounterCache,
+        getMessage: getStoredMessage,
+        shouldIgnoreJid,
         keepAliveIntervalMs: 25000,
         defaultQueryTimeoutMs: 60000,
         retryRequestDelayMs: 2000,
@@ -387,13 +469,14 @@ async function main() {
     console.error('[WA] Uncaught exception (processo mantido ativo):', err);
   });
 
-  const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, Browsers } = await import('@whiskeysockets/baileys');
+  const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, DisconnectReason, Browsers } = await import('@whiskeysockets/baileys');
   const { default: QRCode } = await import('qrcode');
   const { default: pino } = await import('pino');
   const session = createSession({
     makeWASocket,
     useMultiFileAuthState,
     fetchLatestBaileysVersion,
+    makeCacheableSignalKeyStore,
     DisconnectReason,
     Browsers,
     QRCode,
