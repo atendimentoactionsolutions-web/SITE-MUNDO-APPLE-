@@ -1,29 +1,62 @@
 "use client";
 
-import Link from "next/link";
+import React from "react";
 import { AppleHomeBanner } from "./AppleHomeBanner";
-import { useLivePrice } from "@/components/products/LivePricesProvider";
 import { storeConfig } from "@/data/storeConfig";
-import { formatCurrency } from "@/utils/formatters";
 import { createWhatsAppLink } from "@/utils/whatsapp";
 
-export function AppleOfficialHeroSection({ duoPrice: initialDuoPrice = 0 }: { duoPrice?: number }) {
-  const duoPrice = useLivePrice("iphone-duo", initialDuoPrice);
-  const showPrices = Boolean(storeConfig.showPrices);
+export function AppleOfficialHeroSection() {
+  const buyLabel = storeConfig.showPrices ? "Comprar" : "Consultar valor";
+
   return (
-    <section aria-label="Destaques Mundo Apple" className="flex w-full flex-col gap-3 bg-white pt-0">
-      <article className="relative isolate flex h-[540px] flex-col items-center justify-end overflow-hidden bg-[#55112d] px-5 pb-10 text-center text-white sm:h-[650px] sm:pb-12 lg:h-[692px]">
-        <img src="/apple-official/home/holiday-large.jpg" alt="Produtos Apple para presentear, com laço branco e detalhes em vermelho e magenta" fetchPriority="high" className="absolute inset-0 -z-10 h-full w-full object-cover" />
-        <h1 className="font-display text-[36px] font-semibold leading-tight tracking-tight sm:text-[56px]">Presentes para amar</h1>
-        <p className="mt-2 text-xl sm:text-[28px]">Encontre a escolha perfeita do Natal.</p>
-        <Link href="#catalogo" className="mt-5 rounded-full bg-[#0071e3] px-6 py-3 text-base text-white transition-colors hover:bg-[#0077ed]">Ver catálogo</Link>
-      </article>
-      <AppleHomeBanner image="duo" title="iPhone Duo" subtitle="Alô. Olá." href="/iphone" hero
-        availability={!showPrices}
-        price={showPrices && duoPrice > 0 ? <p className="mt-2 text-lg font-semibold" data-testid="iphone-duo-price">A partir de {formatCurrency(duoPrice)} <span className="text-sm font-normal">à vista</span></p> : undefined}
-        purchaseLabel={showPrices ? "Comprar" : "Consultar valor"}
-        purchaseHref={createWhatsAppLink(`Olá! Gostaria de consultar o valor e a disponibilidade do iPhone Duo${showPrices && duoPrice > 0 ? ` a partir de ${formatCurrency(duoPrice)}` : ""}. Pode confirmar a capacidade e a cor disponíveis?`)} />
-      <AppleHomeBanner image="proled" title="MacBook Pro" subtitle="Tela PROLED XDR" href="/macbook-pro/proled-xdr-display" dark hero availability purchaseLabel={showPrices ? "Ver preços" : "Consultar valor"} />
+    <section
+      aria-label="Destaques Mundo Apple"
+      className="flex w-full flex-col gap-3 bg-white pt-0"
+    >
+      {/* Hero 1: iPhone Lineup (Light #f5f5f7 — Identical to apple.com Hero 1) */}
+      <AppleHomeBanner
+        image="iphone-family"
+        title="iPhone"
+        subtitle="Conheça a linha de iPhones mais poderosa de todas."
+        primaryLabel="Saiba mais"
+        primaryHref="/iphone"
+        secondaryLabel="Comprar iPhone"
+        secondaryHref="#catalogo"
+        secondaryExternal={false}
+        hero
+        isFirstHero
+        objectPosition="object-bottom sm:object-center"
+      />
+
+      {/* Hero 2: Editorial Mosaic Banner (Dark Forest Green — Identical to apple.com Hero 2) */}
+      <AppleHomeBanner
+        image="holiday-green"
+        hasSmallImage={false}
+        title="Presentes para amar."
+        subtitle="Encontre a escolha perfeita na Mundo Apple."
+        primaryLabel="Ver ofertas"
+        primaryHref="#catalogo"
+        dark
+        hero
+        bottomCopy
+        bgColor="#24463b"
+        objectPosition="object-center"
+      />
+
+      {/* Hero 3: AirPods Pro 3 (Light #f5f5f7 — Identical to apple.com Hero 3) */}
+      <AppleHomeBanner
+        image="airpods-pro-3"
+        title="AirPods Pro 3"
+        subtitle="O melhor Cancelamento Ativo de Ruído intra-auricular do mundo."
+        primaryLabel="Saiba mais"
+        primaryHref="/airpods"
+        secondaryLabel={buyLabel}
+        secondaryHref={createWhatsAppLink(
+          "Olá! Vim pelo site da Mundo Apple Delivery e quero consultar valores e disponibilidade dos AirPods Pro 3."
+        )}
+        hero
+        objectPosition="object-center"
+      />
     </section>
   );
 }

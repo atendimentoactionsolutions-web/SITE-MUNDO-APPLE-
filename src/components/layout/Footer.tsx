@@ -1,205 +1,255 @@
 import React from "react";
 import Link from "next/link";
-import { Container } from "@/components/ui/Container";
 import { storeConfig } from "@/data/storeConfig";
-import { Instagram, MessageCircle, MapPin, Clock, Star, Zap, Lock } from "lucide-react";
 import { getWhatsAppGeneralUrl } from "@/utils/whatsapp";
-import { AppleLogo } from "@/components/ui/AppleLogo";
 
 export const Footer: React.FC = () => {
   return (
-    <footer className="bg-[#F5F5F7] text-[#1D1D1F] text-xs sm:text-sm pt-16 sm:pt-20 pb-12 border-t border-[#D2D2D7]">
-      <Container size="large">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 lg:gap-12 mb-16">
-          {/* Brand & Store Info (Col 4) */}
-          <div className="lg:col-span-4 space-y-5">
-            <Link
-              href="/"
-              aria-label="Mundo Apple Delivery – Página inicial"
-              className="flex items-center gap-2 group transition-opacity hover:opacity-80 select-none"
-            >
-              <AppleLogo className="w-6 h-6 text-[#1D1D1F]" />
-              <div className="flex flex-col leading-none">
-                <span className="font-extrabold text-base sm:text-lg text-[#1D1D1F] tracking-tight font-display">
-                  MUNDO APPLE
-                </span>
-                <span className="text-[9px] text-[#86868B] font-semibold tracking-widest uppercase">
-                  DELIVERY
-                </span>
-              </div>
-            </Link>
+    <footer className="bg-[#f5f5f7] text-[#6e6e73] text-[12px] leading-[1.33337] tracking-[-0.01em]">
+      <div className="mx-auto max-w-[980px] px-5 pb-6 pt-5">
+        {/* 1. Footnotes Region (Exact Apple.com style) */}
+        <section
+          aria-label="Notas de rodapé"
+          className="space-y-2.5 border-b border-[#d2d2d7] pb-5 text-[12px] leading-[1.45] text-[#6e6e73]"
+        >
+          <p>
+            1. Os valores exibidos no catálogo são atualizados diariamente e podem variar conforme
+            disponibilidade de estoque, cor e capacidade. Valores à vista no PIX com desconto já
+            aplicado; parcelamento disponível em até 18x no cartão de crédito.
+          </p>
+          <p>
+            2. A avaliação online de aparelhos usados para venda ou troca (Upgrade) é uma estimativa
+            baseada nas informações declaradas. O valor final é confirmado após conferência técnica
+            presencial em nossa loja física ou via portador credenciado em São Paulo.
+          </p>
+          <p>
+            Todos os aparelhos novos vendidos pela {storeConfig.name} são originais, lacrados de
+            fábrica e contam com 1 ano de garantia oficial Apple.
+          </p>
+        </section>
 
-            <p className="text-[#6E6E73] text-xs leading-relaxed max-w-sm">
-              {storeConfig.description}
-            </p>
-
-            {/* Social Proof Google Review Badge */}
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-[#D2D2D7]/80 text-xs text-[#1D1D1F] shadow-2xs">
-              <div className="flex items-center text-amber-500">
-                {[...Array(5)].map((_, i) => (
-                  <Star key={i} className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                ))}
-              </div>
-              <span className="font-bold text-[#1D1D1F]">5.0</span>
-              <span>•</span>
-              <span className="text-[#6E6E73]">{storeConfig.socialProof.googleReviewsLabel}</span>
-            </div>
-
-            {/* Address & Hours */}
-            <div className="space-y-2 pt-1 text-xs text-[#6E6E73]">
-              <div className="flex items-start gap-2">
-                <MapPin className="w-4 h-4 text-[#0071E3] shrink-0 mt-0.5" />
-                <span>{storeConfig.address.fullAddress} ({storeConfig.address.complement})</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-[#0071E3] shrink-0" />
-                <span>{storeConfig.openingHours.weekdays} | {storeConfig.openingHours.saturday}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Institutional Links (Col 2) */}
-          <div className="lg:col-span-2 space-y-4">
-            <h3 className="font-bold text-[#1D1D1F] text-xs uppercase tracking-widest font-display">
-              Institucional
+        {/* 2. Multi-Column Apple Directory (5 Columns, Real Store Links) */}
+        <nav
+          aria-label="Diretório Mundo Apple Delivery"
+          className="grid grid-cols-2 gap-x-6 gap-y-7 py-6 sm:grid-cols-3 lg:grid-cols-5"
+        >
+          {/* Col 1: Comprar e Conhecer */}
+          <div>
+            <h3 className="mb-2.5 text-[12px] font-semibold text-[#1d1d1f]">
+              Comprar e Conhecer
             </h3>
-            <ul className="space-y-2.5 text-[#6E6E73] text-xs font-medium">
+            <ul className="space-y-2 text-[#424245]">
               <li>
-                <Link href="/" className="hover:text-[#0071E3] transition-colors">
-                  Home
+                <Link href="/#catalogo" className="hover:underline">
+                  Catálogo Completo
                 </Link>
               </li>
               <li>
-                <Link href="/sobre" className="hover:text-[#0071E3] transition-colors">
+                <Link href="/iphone" className="hover:underline">
+                  iPhone
+                </Link>
+              </li>
+              <li>
+                <Link href="/mac" className="hover:underline">
+                  MacBook &amp; Mac
+                </Link>
+              </li>
+              <li>
+                <Link href="/ipad" className="hover:underline">
+                  iPad
+                </Link>
+              </li>
+              <li>
+                <Link href="/apple-watch" className="hover:underline">
+                  Apple Watch
+                </Link>
+              </li>
+              <li>
+                <Link href="/airpods" className="hover:underline">
+                  AirPods
+                </Link>
+              </li>
+              <li>
+                <Link href="/acessorios" className="hover:underline">
+                  Acessórios
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Col 2: Venda e Troca */}
+          <div>
+            <h3 className="mb-2.5 text-[12px] font-semibold text-[#1d1d1f]">
+              Venda e Troca
+            </h3>
+            <ul className="space-y-2 text-[#424245]">
+              <li>
+                <Link href="/troca" className="hover:underline">
+                  Simular Upgrade (Troca)
+                </Link>
+              </li>
+              <li>
+                <Link href="/vender" className="hover:underline">
+                  Vender meu Apple (PIX)
+                </Link>
+              </li>
+              <li>
+                <Link href="/garantia" className="hover:underline">
+                  Garantia e Procedência
+                </Link>
+              </li>
+              <li>
+                <Link href="/#faq" className="hover:underline">
+                  Perguntas Frequentes
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Col 3: Mundo Apple Loja */}
+          <div>
+            <h3 className="mb-2.5 text-[12px] font-semibold text-[#1d1d1f]">
+              Mundo Apple
+            </h3>
+            <ul className="space-y-2 text-[#424245]">
+              <li>
+                <Link href="/sobre" className="hover:underline">
                   Sobre a Loja
                 </Link>
               </li>
               <li>
-                <Link href="/garantia" className="hover:text-[#0071E3] transition-colors font-semibold text-emerald-700">
-                  Garantia & Procedência
-                </Link>
-              </li>
-              <li>
-                <Link href="/#faq" className="hover:text-[#0071E3] transition-colors">
-                  Perguntas Frequentes (FAQ)
-                </Link>
-              </li>
-              <li>
-                <Link href="/contato" className="hover:text-[#0071E3] transition-colors">
-                  Contato & Localização
-                </Link>
-              </li>
-              <li>
-                <Link href="/servicos" className="hover:text-[#0071E3] transition-colors">
+                <Link href="/servicos" className="hover:underline">
                   Assistência Técnica
                 </Link>
               </li>
+              <li>
+                <Link href="/contato" className="hover:underline">
+                  Localização Santa Ifigênia
+                </Link>
+              </li>
+              <li>
+                <a
+                  href={storeConfig.address.googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:underline"
+                >
+                  Como chegar no Maps
+                </a>
+              </li>
             </ul>
           </div>
 
-          {/* Categorias de Produtos (Col 3) */}
-          <div className="lg:col-span-3 space-y-4">
-            <h3 className="font-bold text-[#1D1D1F] text-xs uppercase tracking-widest font-display">
-              Catálogo Apple
+          {/* Col 4: Atendimento */}
+          <div>
+            <h3 className="mb-2.5 text-[12px] font-semibold text-[#1d1d1f]">
+              Atendimento
             </h3>
-            <ul className="space-y-2.5 text-[#6E6E73] text-xs font-medium">
+            <ul className="space-y-2 text-[#424245]">
               <li>
-                <Link href="/iphone" className="hover:text-[#0071E3] transition-colors">
-                  iPhones Novos Lacrados
-                </Link>
+                <a
+                  href={getWhatsAppGeneralUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:underline"
+                >
+                  WhatsApp {storeConfig.contact.whatsappFormatted}
+                </a>
               </li>
               <li>
-                <Link href="/mac" className="hover:text-[#0071E3] transition-colors">
-                  MacBooks (Air, Pro, M4/M5)
-                </Link>
+                <a
+                  href={storeConfig.contact.instagramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:underline"
+                >
+                  Instagram {storeConfig.contact.instagramHandle}
+                </a>
               </li>
               <li>
-                <Link href="/ipad" className="hover:text-[#0071E3] transition-colors">
-                  iPads (Pro, Air e 11ª Ger)
-                </Link>
+                <span className="text-[#6e6e73]">{storeConfig.openingHours.weekdays}</span>
               </li>
               <li>
-                <Link href="/apple-watch" className="hover:text-[#0071E3] transition-colors">
-                  Apple Watch (Series, Ultra, SE)
-                </Link>
-              </li>
-              <li>
-                <Link href="/airpods" className="hover:text-[#0071E3] transition-colors">
-                  AirPods (4, Pro e Max)
-                </Link>
-              </li>
-              <li>
-                <Link href="/mac" className="hover:text-[#0071E3] transition-colors">
-                  iMac & Mac mini
-                </Link>
-              </li>
-              <li>
-                <Link href="/produtos?categoria=accessories" className="hover:text-[#0071E3] transition-colors">
-                  Acessórios Originais
-                </Link>
+                <span className="text-[#6e6e73]">{storeConfig.openingHours.saturday}</span>
               </li>
             </ul>
           </div>
 
-          {/* Venda & Troca / WhatsApp (Col 3) */}
-          <div className="lg:col-span-3 space-y-4">
-            <h3 className="font-bold text-[#1D1D1F] text-xs uppercase tracking-widest font-display">
-              Venda & Troca
+          {/* Col 5: Avaliações e Acesso */}
+          <div>
+            <h3 className="mb-2.5 text-[12px] font-semibold text-[#1d1d1f]">
+              Confiança
             </h3>
-            <ul className="space-y-2.5 text-[#6E6E73] text-xs font-medium mb-5">
+            <ul className="space-y-2 text-[#424245]">
               <li>
-                <Link href="/vender" className="hover:text-emerald-700 transition-colors text-emerald-700 font-bold flex items-center gap-1.5">
-                  <Zap className="w-3.5 h-3.5 fill-emerald-700" />
-                  <span>Vender meu Produto Apple (PIX na Hora)</span>
-                </Link>
+                <span className="text-[#1d1d1f] font-medium">
+                  ★ {storeConfig.socialProof.googleRating} no Google
+                </span>
               </li>
               <li>
-                <Link href="/troca" className="hover:text-[#0071E3] transition-colors">
-                  Simulação de Trade-in
+                <span className="text-[#6e6e73]">
+                  {storeConfig.socialProof.googleReviewsLabel}
+                </span>
+              </li>
+              <li>
+                <Link href="/admin/login" className="hover:underline">
+                  Painel Administrativo
                 </Link>
               </li>
             </ul>
-
-            <div className="space-y-2.5 pt-2">
-              <a
-                href={getWhatsAppGeneralUrl()}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#00C853] hover:bg-[#00B048] text-white font-bold rounded-full text-xs shadow-sm hover:shadow transition-all"
-              >
-                <MessageCircle className="w-4 h-4 fill-white" />
-                <span>WhatsApp: {storeConfig.contact.whatsappFormatted}</span>
-              </a>
-
-              <a
-                href={storeConfig.contact.instagramUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-white hover:bg-[#E8E8ED] text-[#1D1D1F] font-semibold rounded-full text-xs border border-[#D2D2D7]/80 transition-all shadow-2xs"
-              >
-                <Instagram className="w-4 h-4" />
-                <span>{storeConfig.contact.instagramHandle}</span>
-              </a>
-            </div>
           </div>
-        </div>
+        </nav>
 
-        {/* Bottom Bar */}
-        <div className="pt-8 border-t border-[#D2D2D7] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6E6E73]">
-          <p>© {new Date().getFullYear()} {storeConfig.name}. Todos os direitos reservados.</p>
-          <div className="flex items-center gap-6">
-            <span>Rua Santa Ifigênia, 361 – Loja 24 – São Paulo - SP</span>
-            <Link
-              href="/admin/login"
-              className="inline-flex items-center gap-1 text-[#86868B] hover:text-[#1D1D1F] transition-colors text-[11px] font-medium"
-              title="Acesso Administrativo"
+        {/* 3. Bottom Contact & Legal Bar (Exact Apple.com footer bar) */}
+        <section className="pt-2">
+          <p className="border-b border-[#d2d2d7] pb-3.5 text-[#6e6e73]">
+            Outras formas de comprar:{" "}
+            <a
+              href={storeConfig.address.googleMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#0066cc] underline"
             >
-              <Lock className="w-3 h-3" />
-              <span>Painel ADM</span>
-            </Link>
+              Visite nossa loja na Rua Santa Ifigênia, 361 – Loja 24
+            </a>{" "}
+            ou chame no{" "}
+            <a
+              href={getWhatsAppGeneralUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#0066cc] underline"
+            >
+              WhatsApp {storeConfig.contact.whatsappFormatted}
+            </a>
+            .
+          </p>
+
+          <div className="flex flex-col justify-between gap-2 pt-3.5 text-[#6e6e73] sm:flex-row sm:items-center">
+            <p>
+              Copyright © {new Date().getFullYear()} {storeConfig.name}. Todos os direitos
+              reservados.
+            </p>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[#424245]">
+              <Link href="/garantia" className="hover:underline">
+                Garantia
+              </Link>
+              <span className="text-[#d2d2d7]">|</span>
+              <Link href="/sobre" className="hover:underline">
+                Sobre
+              </Link>
+              <span className="text-[#d2d2d7]">|</span>
+              <Link href="/contato" className="hover:underline">
+                Contato
+              </Link>
+              <span className="text-[#d2d2d7]">|</span>
+              <Link href="/admin/login" className="hover:underline">
+                Painel ADM
+              </Link>
+            </div>
+            <span className="text-[#424245]">Brasil (Português)</span>
           </div>
-        </div>
-      </Container>
+        </section>
+      </div>
     </footer>
   );
 };
