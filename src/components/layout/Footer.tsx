@@ -13,9 +13,9 @@ export const Footer: React.FC = () => {
           className="space-y-2.5 border-b border-[#d2d2d7] pb-5 text-[12px] leading-[1.45] text-[#6e6e73]"
         >
           <p>
-            1. Os valores exibidos no catálogo são atualizados diariamente e podem variar conforme
-            disponibilidade de estoque, cor e capacidade. Valores à vista no PIX com desconto já
-            aplicado; parcelamento disponível em até 18x no cartão de crédito.
+            {storeConfig.showPrices
+              ? "1. Os valores exibidos no catálogo são atualizados diariamente e podem variar conforme disponibilidade de estoque, cor e capacidade. Valores à vista no PIX com desconto já aplicado; parcelamento disponível em até 18x no cartão de crédito."
+              : "1. Valores e condições de pagamento (à vista no PIX com desconto ou parcelamento em até 18x no cartão de crédito) disponíveis sob consulta conforme disponibilidade de estoque, cor e capacidade."}
           </p>
           <p>
             2. A avaliação online de aparelhos usados para venda ou troca (Upgrade) é uma estimativa
